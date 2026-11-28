@@ -3,22 +3,20 @@ import os
 from functools import wraps
 
 from flask import Blueprint, jsonify, request, session
-from werkzeug.security import check_password_hash, generate_password_hash
 
 from utils.metrics_store import increment_metric
 from utils.response_utils import format_response
+from utils.runtime_paths import get_data_file
 
 auth_bp = Blueprint("auth", __name__)
 
-BASE_DIR = os.path.dirname(os.path.dirname(__file__))
-DATA_DIR = os.path.join(BASE_DIR, "data")
-USERS_FILE = os.path.join(DATA_DIR, "users.json")
+USERS_FILE = get_data_file("users.json")
+DATA_DIR = os.path.dirname(USERS_FILE)
 DEFAULT_ADMIN = {
     "name": "Admin",
     "city": "System",
     "email": "admin@agribot.local",
     "username": "admin",
-    "password_hash": generate_password_hash("Admin@123"),
     "role": "admin",
     "status": "active"
 }
@@ -76,7 +74,7 @@ def normalize_user(user):
 
 
 def validate_registration_payload(data):
-    required_fields = ["name", "city", "email", "username", "password"]
+    required_fields = ["name", "city", "email", "username"]
 
     for field in required_fields:
         value = str(data.get(field, "")).strip()
@@ -84,18 +82,9 @@ def validate_registration_payload(data):
             return f"{field.capitalize()} is required."
 
     email = data["email"].strip()
-    password = data["password"]
 
     if "@" not in email or "." not in email:
         return "Please enter a valid email address."
-
-    has_upper = any(char.isupper() for char in password)
-    has_lower = any(char.islower() for char in password)
-    has_digit = any(char.isdigit() for char in password)
-    has_symbol = any(not char.isalnum() for char in password)
-
-    if len(password) < 8 or not (has_upper and has_lower and has_digit and has_symbol):
-        return "Password must be at least 8 characters and include upper, lower, number, and symbol."
 
     return None
 
@@ -144,7 +133,6 @@ def register():
             "city": data["city"].strip(),
             "email": email,
             "username": username,
-            "password_hash": generate_password_hash(data["password"]),
             "role": "user",
             "status": "active"
         })
@@ -163,11 +151,10 @@ def login():
     try:
         data = request.get_json() or {}
         username = str(data.get("username", "")).strip().lower()
-        password = str(data.get("password", ""))
         expected_role = str(data.get("expected_role", "user")).strip().lower()
 
-        if not username or not password:
-            return jsonify(format_response("error", "Username and password are required.", None)), 400
+        if not username:
+            return jsonify(format_response("error", "Username is required.", None)), 400
 
         if expected_role not in {"user", "admin"}:
             expected_role = "user"
@@ -180,9 +167,6 @@ def login():
 
             if user.get("status", "active") == "restricted":
                 return jsonify(format_response("error", "This account is restricted. Please contact admin.", None)), 403
-
-            if not check_password_hash(user["password_hash"], password):
-                break
 
             safe_user = normalize_user(user)
 
@@ -204,7 +188,7 @@ def login():
                 "user": safe_user
             })
 
-        return jsonify(format_response("error", "Invalid username or password.", None)), 401
+        return jsonify(format_response("error", "Invalid username.", None)), 401
 
     except Exception as error:
         return jsonify(format_response("error", str(error), None)), 500

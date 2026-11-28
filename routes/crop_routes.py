@@ -1,9 +1,16 @@
 from flask import Blueprint, request, jsonify
-import numpy as np
+import requests
 
-from utils.model_loader import load_crop_model
+try:
+    import numpy as np
+    from utils.model_loader import load_crop_model
+except ImportError:
+    np = None
+    load_crop_model = None
+
 from utils.metrics_store import increment_metric
 from utils.response_utils import format_response
+from utils.runtime_paths import get_ml_backend_headers, get_ml_backend_url
 
 
 # ============================================================
@@ -17,14 +24,18 @@ crop_bp = Blueprint("crop", __name__)
 # LOAD CROP MODEL ONCE
 # ============================================================
 
-try:
-    model, encoder = load_crop_model()
-    print("✅ Crop model loaded successfully")
+model = None
+encoder = None
 
-except Exception as e:
-    print("❌ Error loading crop model:", str(e))
-    model = None
-    encoder = None
+if not get_ml_backend_url() and load_crop_model is not None:
+    try:
+        model, encoder = load_crop_model()
+        print("✅ Crop model loaded successfully")
+
+    except Exception as e:
+        print("❌ Error loading crop model:", str(e))
+        model = None
+        encoder = None
 
 
 # ============================================================
@@ -35,6 +46,23 @@ except Exception as e:
 def predict_crop():
 
     try:
+
+        # ====================================================
+        # 0. PROXY TO EXTERNAL ML BACKEND (IF CONFIGURED)
+        # ====================================================
+
+        ml_url = get_ml_backend_url()
+        if ml_url:
+            resp = requests.post(
+                f"{ml_url}/predict_crop",
+                json=request.get_json(silent=True),
+                headers=get_ml_backend_headers(),
+                timeout=30,
+            )
+            payload = resp.json()
+            if resp.status_code == 200 and payload.get("status") == "success":
+                increment_metric("predictions")
+            return jsonify(payload), resp.status_code
 
         # ====================================================
         # 1. CHECK MODEL

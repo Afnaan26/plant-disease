@@ -2,21 +2,27 @@ import os
 import sys
 import uuid
 import requests
-import numpy as np
+
+try:
+    import numpy as np
+    from utils.model_loader import load_disease_model
+    from utils.image_utils import preprocess_image
+except ImportError:
+    np = None
+    load_disease_model = None
+    preprocess_image = None
 
 from flask import Blueprint, request, jsonify, session
 
 from utils.metrics_store import increment_metric
 from utils.response_utils import format_response
+from utils.runtime_paths import get_ml_backend_headers, get_ml_backend_url
 
 from utils.disease_labels import (
     SUPPORTED_PLANTS,
     get_disease_name,
     get_plant_prediction_summary
 )
-
-from utils.model_loader import load_disease_model
-from utils.image_utils import preprocess_image
 
 
 # =============================================================================
@@ -29,8 +35,8 @@ sys.path.append(BASE_DIR)
 chatbot_bp = Blueprint("chatbot", __name__)
 
 # Ollama configuration
-OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
-OLLAMA_MODEL = "qwen2.5:3b"
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434/api/generate")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
 
 # Maximum time allowed for Qwen to respond
 OLLAMA_TIMEOUT = 120
@@ -519,6 +525,24 @@ def chatbot_image():
     temp_path = None
 
     try:
+
+        # -----------------------------------------------------
+        # Proxy to external ML backend if configured (Vercel mode)
+        # -----------------------------------------------------
+
+        ml_url = get_ml_backend_url()
+        if ml_url:
+            if "image" not in request.files:
+                return jsonify(format_response("error", "No image file provided.", None)), 400
+            image_file = request.files["image"]
+            resp = requests.post(
+                f"{ml_url}/chatbot/image",
+                files={"image": (image_file.filename, image_file.stream, image_file.mimetype)},
+                data=request.form.to_dict(),
+                headers=get_ml_backend_headers(),
+                timeout=60,
+            )
+            return jsonify(resp.json()), resp.status_code
 
         # -----------------------------------------------------
         # Validate image

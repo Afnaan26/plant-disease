@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: agribot-ml-backend
+    runtime: docker
+    plan: free
+    envVars:
+      - key: FLASK_SECRET_KEY
+        generateValue: true
+      - key: ML_BACKEND_SECRET
+        generateValue: true
+      - key: DISEASE_CALIBRATE
+        value: "0"
+      - key: DISEASE_USE_TTA
+        value: "1"
+      - key: KINDWISE_API_KEY
+        sync: false

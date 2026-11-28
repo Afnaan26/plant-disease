@@ -11,9 +11,7 @@ document.addEventListener("DOMContentLoaded", () => {
         setupWeather,
         setupLogout,
         setupRevealAnimations,
-        setupCropPrediction,
-        setupDiseaseUpload,
-        setupChatbot
+        setupDiseaseUpload
     ];
 
     initializers.forEach((init) => {
@@ -505,6 +503,7 @@ function setupDiseaseUpload() {
 
     const plantSelect = document.getElementById("plant-name");
     const fileInput = document.getElementById("plant-image");
+    const dropZone = document.getElementById("dropZone") || fileInput.closest(".file-drop");
     const previewBox = document.getElementById("imagePreview");
     const submitButton = form.querySelector("button[type='submit']");
 
@@ -565,11 +564,8 @@ function setupDiseaseUpload() {
         setStatus("uploadStatus", "error", message);
     }
 
-    fileInput.addEventListener("change", () => {
-
+    function handleSelectedFile(file) {
         clearStatus("uploadStatus");
-
-        const file = fileInput.files[0];
 
         if (!file) {
             resetPreview();
@@ -592,7 +588,57 @@ function setupDiseaseUpload() {
         }
 
         showPreview(file);
+    }
+
+    fileInput.addEventListener("change", () => {
+        handleSelectedFile(fileInput.files[0]);
     });
+
+    if (dropZone) {
+        let dragDepth = 0;
+
+        const preventDefaults = (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+        };
+
+        ["dragenter", "dragover", "dragleave", "drop"].forEach((eventName) => {
+            dropZone.addEventListener(eventName, preventDefaults);
+        });
+
+        dropZone.addEventListener("dragenter", () => {
+            dragDepth += 1;
+            dropZone.classList.add("is-dragover");
+        });
+
+        dropZone.addEventListener("dragover", (event) => {
+            if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+            dropZone.classList.add("is-dragover");
+        });
+
+        dropZone.addEventListener("dragleave", () => {
+            dragDepth = Math.max(0, dragDepth - 1);
+            if (dragDepth === 0) {
+                dropZone.classList.remove("is-dragover");
+            }
+        });
+
+        dropZone.addEventListener("drop", (event) => {
+            dragDepth = 0;
+            dropZone.classList.remove("is-dragover");
+
+            const files = event.dataTransfer ? event.dataTransfer.files : null;
+            if (!files || !files.length) return;
+
+            const file = files[0];
+            if (typeof DataTransfer !== "undefined") {
+                const transfer = new DataTransfer();
+                transfer.items.add(file);
+                fileInput.files = transfer.files;
+            }
+            handleSelectedFile(file);
+        });
+    }
 
     // ------------------------------------------------------------------
     // Modal open / close
@@ -725,12 +771,22 @@ function setupDiseaseUpload() {
         solutionsSection.style.display = "none";
         solutionsTitle.textContent = "Treatment and prevention";
 
-        // Confidence bar, source and alternatives
-        if (diagnosed) {
+        // Confidence bar, tier badge, warning, source and alternatives
+        if (diagnosed || Number.isFinite(percent)) {
 
             if (Number.isFinite(percent)) {
+                const level = (data.confidence_level || (percent >= 85 ? "high" : percent >= 60 ? "moderate" : "low")).toLowerCase();
+                const levelLabels = {
+                    high: "High Confidence",
+                    moderate: "Moderate Confidence",
+                    low: "Low Confidence"
+                };
+
                 const row = make("div", "result-confidence");
-                row.appendChild(make("span", "", "Confidence"));
+                const labelWrap = make("span", "result-confidence-label");
+                labelWrap.appendChild(make("span", "", "Confidence "));
+                labelWrap.appendChild(make("span", `confidence-tier-badge ${level}`, levelLabels[level] || "Confidence"));
+                row.appendChild(labelWrap);
                 row.appendChild(make("strong", "", `${percent.toFixed(1)}%`));
                 modalMeta.appendChild(row);
 
@@ -739,6 +795,10 @@ function setupDiseaseUpload() {
                 fill.style.width = `${Math.max(0, Math.min(100, percent))}%`;
                 track.appendChild(fill);
                 modalMeta.appendChild(track);
+            }
+
+            if (data.warning) {
+                modalMeta.appendChild(make("div", "modal-warning-banner", data.warning));
             }
 
             if (data.source) {
@@ -771,21 +831,6 @@ function setupDiseaseUpload() {
             data.tips.forEach((tip) => list.appendChild(make("li", "", tip)));
             solutionsBox.appendChild(list);
             solutionsSection.style.display = "block";
-        }
-
-        // Local CNN disease result: offer treatment advice from the chatbot
-        if (type === "disease") {
-
-            const adviceButton = make("button", "btn", "Get treatment advice");
-            adviceButton.type = "button";
-
-            adviceButton.addEventListener("click", () => {
-                solutionsTitle.textContent = "Treatment and prevention";
-                solutionsSection.style.display = "block";
-                loadAdvice(data.plant_name || "crop", data.disease_name, adviceButton, solutionsBox);
-            });
-
-            modalActions.appendChild(adviceButton);
         }
 
         openModal();

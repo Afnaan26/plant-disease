@@ -2,9 +2,10 @@ import json
 import os
 from datetime import datetime, timedelta
 
-BASE_DIR = os.path.dirname(os.path.dirname(__file__))
-DATA_DIR = os.path.join(BASE_DIR, "data")
-METRICS_FILE = os.path.join(DATA_DIR, "metrics.json")
+from utils.runtime_paths import get_data_file
+
+METRICS_FILE = get_data_file("metrics.json")
+DATA_DIR = os.path.dirname(METRICS_FILE)
 
 DEFAULT_METRICS = {
     "counters": {

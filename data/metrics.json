@@ -1,10 +1,10 @@
 {
   "counters": {
-    "predictions": 48,
-    "disease_scans": 172,
-    "chatbot_interactions": 70,
-    "logins": 44,
-    "registrations": 4
+    "predictions": 49,
+    "disease_scans": 244,
+    "chatbot_interactions": 71,
+    "logins": 50,
+    "registrations": 5
   },
   "history": [
     {
@@ -109,6 +109,22 @@
       "disease_scans": 3,
       "chatbot_interactions": 3,
       "logins": 0,
+      "registrations": 0
+    },
+    {
+      "date": "2026-11-27",
+      "predictions": 0,
+      "disease_scans": 0,
+      "chatbot_interactions": 0,
+      "logins": 1,
+      "registrations": 1
+    },
+    {
+      "date": "2026-11-28",
+      "predictions": 1,
+      "disease_scans": 72,
+      "chatbot_interactions": 1,
+      "logins": 5,
       "registrations": 0
     }
   ]

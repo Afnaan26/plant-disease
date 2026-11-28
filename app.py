@@ -1,13 +1,18 @@
+import os
+import sys
 from datetime import timedelta
 
 import requests
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 from flask import Flask, jsonify, redirect, render_template, request, session, url_for
 from flask_cors import CORS
 
 from routes.auth_routes import auth_bp
-from routes.chatbot_routes import chatbot_bp
-from routes.crop_routes import crop_bp
 from routes.dashboard_routes import dashboard_bp
 from routes.disease_routes import disease_bp
 from utils.disease_labels import get_supported_plant_options
@@ -16,7 +21,7 @@ from utils.response_utils import format_response
 
 app = Flask(__name__)
 
-app.config["SECRET_KEY"] = "agribot-liquid-glass-secret-key"
+app.config["SECRET_KEY"] = os.getenv("FLASK_SECRET_KEY", "agribot-liquid-glass-secret-key")
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=7)
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
@@ -28,9 +33,7 @@ CORS(app, supports_credentials=True)
 # EXISTING BLUEPRINTS
 # ============================================================
 
-app.register_blueprint(crop_bp)
 app.register_blueprint(disease_bp)
-app.register_blueprint(chatbot_bp)
 app.register_blueprint(auth_bp)
 app.register_blueprint(dashboard_bp)
 
@@ -41,23 +44,15 @@ app.register_blueprint(dashboard_bp)
 
 PROTECTED_ENDPOINTS = {
     "upload_page",
-    "chat_page",
     "user_dashboard",
     "admin_dashboard",
-    "crop_prediction_page",
-    "crop.predict_crop",
     "disease.predict_disease",
-    "chatbot.chatbot",
-    "chatbot.chatbot_image",
     "dashboard.user_metrics",
     "dashboard.admin_metrics"
 }
 
 API_ENDPOINTS = {
-    "crop.predict_crop",
     "disease.predict_disease",
-    "chatbot.chatbot",
-    "chatbot.chatbot_image",
     "dashboard.user_metrics",
     "dashboard.admin_metrics"
 }
@@ -76,6 +71,10 @@ ADMIN_ENDPOINTS = {
 def protect_routes():
 
     if request.endpoint is None:
+        return None
+
+    backend_secret = os.getenv("ML_BACKEND_SECRET", "").strip()
+    if backend_secret and request.headers.get("X-Agribot-Backend-Key") == backend_secret:
         return None
 
     if request.endpoint not in PROTECTED_ENDPOINTS:
@@ -306,15 +305,6 @@ def home():
 
 
 # ============================================================
-# EXISTING CROP PAGE
-# ============================================================
-
-@app.route("/crop-prediction")
-def crop_prediction_page():
-    return render_template("index.html")
-
-
-# ============================================================
 # EXISTING DISEASE UPLOAD PAGE
 # ============================================================
 
@@ -325,16 +315,6 @@ def upload_page():
         "upload.html",
         supported_plants=get_supported_plant_options()
     )
-
-
-# ============================================================
-# EXISTING CHATBOT
-# ============================================================
-
-@app.route("/chat")
-@app.route("/chatbot")
-def chat_page():
-    return render_template("chatbot.html")
 
 
 # ============================================================

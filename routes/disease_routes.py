@@ -4,9 +4,36 @@ import os
 import random
 import traceback
 import uuid
+import requests
 
-import cv2
-import numpy as np
+try:
+    import cv2
+    import numpy as np
+    from utils.model_loader import load_disease_model
+    from utils.disease_inference import (
+        HIGH_CONFIDENCE_THRESHOLD,
+        MODERATE_CONFIDENCE_THRESHOLD,
+        USE_TTA_DEFAULT,
+        classify_confidence,
+        predict_probabilities,
+    )
+    from utils.image_utils import prepare_image_array
+    from utils.image_checks import (
+        ImageCheckError,
+        load_and_normalize,
+        plant_pixel_ratio,
+        save_as_jpeg,
+        sharpness_score,
+    )
+    _LOCAL_ML_AVAILABLE = True
+except ImportError:
+    cv2 = None
+    np = None
+    load_disease_model = None
+    HIGH_CONFIDENCE_THRESHOLD = 0.85
+    MODERATE_CONFIDENCE_THRESHOLD = 0.60
+    USE_TTA_DEFAULT = False
+    _LOCAL_ML_AVAILABLE = False
 
 from utils.disease_labels import (
     DISEASE_DATASET_DIR,
@@ -18,17 +45,14 @@ from utils.disease_labels import (
     resolve_plant_key,
 )
 
-from utils.model_loader import load_disease_model
 from utils.metrics_store import increment_metric
 from utils.response_utils import format_response
-from utils.image_checks import (
-    ImageCheckError,
-    load_and_normalize,
-    plant_pixel_ratio,
-    save_as_jpeg,
-    sharpness_score,
-)
 from utils.online_fallback import diagnose_online, is_enabled as online_enabled
+from utils.runtime_paths import (
+    get_ml_backend_headers,
+    get_ml_backend_url,
+    get_upload_dir,
+)
 
 
 # ============================================================
@@ -44,8 +68,7 @@ disease_bp = Blueprint("disease", __name__)
 
 # Absolute path, so it works no matter which folder you start Flask from.
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-UPLOAD_FOLDER = os.path.join(PROJECT_ROOT, "static", "uploads")
-os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+UPLOAD_FOLDER = get_upload_dir()
 
 # Uploaded photos are deleted after the scan (set KEEP_DISEASE_UPLOADS=1 to keep).
 KEEP_UPLOADS = os.getenv("KEEP_DISEASE_UPLOADS", "0") == "1"
@@ -61,8 +84,11 @@ CALIBRATION_SAMPLES_PER_CLASS = int(os.getenv("CALIBRATION_SAMPLES", "6"))
 # ---- How sure must the local CNN be before we show its answer? ----------
 # These scores are measured WITHIN the plant the user selected
 # (that plant's class scores are renormalised to sum to 1).
-DISEASE_CONFIDENT = 0.80          # best disease class must reach this
-HEALTHY_CONFIDENT = 0.80          # best "healthy" class must reach this
+#   >= 85%: High confidence
+#   60-85%: Moderate confidence (shown with warning)
+#   < 60%:  Low confidence (blocked; requests clearer image)
+DISEASE_CONFIDENT = MODERATE_CONFIDENCE_THRESHOLD
+HEALTHY_CONFIDENT = MODERATE_CONFIDENCE_THRESHOLD
 HEALTHY_MAX_DISEASE_SCORE = 0.15  # ...and no disease may be this likely
 
 # Raw probability mass the model gave to the selected plant.
@@ -94,12 +120,13 @@ SCAN_TIPS = [
 model = None
 MODEL_PROBLEM = None   # set when the model and label list don't match
 
-try:
-    model = load_disease_model()
-    print("✅ Disease CNN model loaded successfully")
-except Exception as e:
-    model = None
-    print(f"❌ Failed to load disease CNN model: {e}")
+if not get_ml_backend_url() and _LOCAL_ML_AVAILABLE:
+    try:
+        model = load_disease_model()
+        print("✅ Disease CNN model loaded successfully")
+    except Exception as e:
+        model = None
+        print(f"❌ Failed to load disease CNN model: {e}")
 
 
 # ============================================================
@@ -126,20 +153,10 @@ def _model_input_size():
 
 def _load_array(path, mode):
     """Read an image file and prepare it the way `mode` says."""
-    img = cv2.imread(path)
-    if img is None:
+    try:
+        return prepare_image_array(path, target_size=_model_input_size(), mode=mode)
+    except Exception:
         return None
-
-    if mode.startswith("rgb"):
-        img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-
-    height, width = _model_input_size()
-    img = cv2.resize(img, (width, height)).astype(np.float32)
-
-    if mode.endswith("255"):
-        img = img / 255.0
-
-    return img
 
 
 def _align(prediction):
@@ -318,6 +335,8 @@ def _payload(result_type, **values):
         "title": None,
         "disease_name": None,
         "confidence": None,
+        "confidence_level": None,     # high | moderate | low
+        "warning": None,
         "plant_name": None,
         "plant_key": None,
         "is_healthy": False,
@@ -426,6 +445,27 @@ def predict_disease():
     try:
 
         # ----------------------------------------------------
+        # Proxy to external ML backend if configured (Vercel mode)
+        # ----------------------------------------------------
+
+        ml_url = get_ml_backend_url()
+        if ml_url:
+            if "file" not in request.files:
+                return _error("No file uploaded.", 400)
+            upload = request.files["file"]
+            resp = requests.post(
+                f"{ml_url}/predict_disease",
+                files={"file": (upload.filename, upload.stream, upload.mimetype)},
+                data={"plant_name": request.form.get("plant_name", "")},
+                headers=get_ml_backend_headers(),
+                timeout=60,
+            )
+            payload = resp.json()
+            if resp.status_code == 200 and payload.get("status") == "success":
+                increment_metric("disease_scans")
+            return jsonify(payload), resp.status_code
+
+        # ----------------------------------------------------
         # Check CNN model
         # ----------------------------------------------------
 
@@ -503,7 +543,12 @@ def predict_disease():
 
         img = np.expand_dims(arr, axis=0)
 
-        raw_prediction = model.predict(img, verbose=0)[0]
+        raw_prediction = predict_probabilities(
+            model,
+            arr,
+            use_tta=USE_TTA_DEFAULT,
+            mode=PREPROCESS_MODE,
+        )
 
         # Make output index i mean DISEASE_LABELS[i] (auto-corrected at startup)
         scores = _align(raw_prediction)
@@ -534,33 +579,50 @@ def predict_disease():
         _debug_print(scores, selected_plant, img, plant_mass, global_top, verdict)
 
         # ----------------------------------------------------
-        # CONFIDENT LOCAL RESULTS
+        # CONFIDENT LOCAL RESULTS (High >= 85%, Moderate 60-85%)
         # ----------------------------------------------------
 
+        confidence_level = classify_confidence(summary["best_score"])
+        source_label = "Agribot CNN model (TTA)" if USE_TTA_DEFAULT else "Agribot CNN model"
+
         if verdict == "disease":
+            warning_msg = (
+                None
+                if confidence_level == "high"
+                else "Moderate confidence: symptoms are not fully conclusive. Consider uploading a clearer, closer photo of the affected leaf to confirm."
+            )
             return _ok(
-                "Disease detected.",
+                "Disease detected." if confidence_level == "high" else "Possible disease detected (moderate confidence).",
                 _payload(
                     "disease",
                     disease_name=summary["best_name"],
                     confidence=round(float(summary["best_score"]) * 100, 2),
+                    confidence_level=confidence_level,
+                    warning=warning_msg,
                     plant_name=plant_label,
                     plant_key=selected_plant,
-                    source="Agribot CNN model",
+                    source=source_label,
                 ),
             )
 
         if verdict == "healthy":
+            warning_msg = (
+                None
+                if confidence_level == "high"
+                else "Moderate confidence: the leaf appears mostly healthy, but a clearer daylight photo can help confirm."
+            )
             return _ok(
                 f"{plant_label} appears healthy based on the current model.",
                 _payload(
                     "healthy",
                     disease_name=f"{plant_label} Healthy",
                     confidence=round(float(summary["best_score"]) * 100, 2),
+                    confidence_level=confidence_level,
+                    warning=warning_msg,
                     plant_name=plant_label,
                     plant_key=selected_plant,
                     is_healthy=True,
-                    source="Agribot CNN model",
+                    source=source_label,
                 ),
             )
 
@@ -593,6 +655,7 @@ def predict_disease():
                         "online",
                         disease_name=online["disease_name"],
                         confidence=round(online["probability"] * 100, 2),
+                        confidence_level=classify_confidence(online["probability"]),
                         plant_name=crop or plant_label,
                         plant_key=selected_plant,
                         is_healthy=online["is_healthy"],
@@ -626,12 +689,19 @@ def predict_disease():
                 ),
             )
 
+        uncertain_conf = (
+            summary["best_score"] * plant_mass
+            if plant_mass < MIN_PLANT_MASS
+            else summary["best_score"]
+        )
         return _ok(
-            "The photo doesn't clearly match any condition the model knows, so "
-            "no diagnosis is shown instead of a wrong one.",
+            "Unable to identify the disease reliably. Please upload a clearer image showing the affected leaf.",
             _payload(
                 "uncertain",
-                title="We couldn't identify this leaf reliably",
+                title="Low confidence — clearer image needed",
+                confidence=round(float(uncertain_conf) * 100, 2),
+                confidence_level="low",
+                warning="Unable to identify the disease reliably. Please upload a clearer image showing the affected leaf.",
                 plant_name=plant_label,
                 plant_key=selected_plant,
                 tips=tips,

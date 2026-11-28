@@ -52,5 +52,13 @@
     "password_hash": "scrypt:32768:8:1$ze2inwGH9eyujAAw$e017f954d60f4023b943f8c66385bb824dce7117909c032124c8f681d55d11da18a42eaa49c8d26ff57a1566890c474ed074fa0f36e0cafc3a6cf7e347d39ba1",
     "role": "user",
     "status": "active"
+  },
+  {
+    "name": "a",
+    "city": "a",
+    "email": "afnaanaligvt2601@gmail.com",
+    "username": "as",
+    "role": "user",
+    "status": "active"
   }
 ]

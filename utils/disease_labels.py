@@ -10,6 +10,52 @@ DISEASE_DATASET_DIR = os.path.join(
     "plantvillage dataset",
     "color",
 )
+CLASS_INDEX_KEY_FILE = os.path.join(
+    BASE_DIR,
+    "evaluation_results",
+    "class_index_key.txt",
+)
+
+FALLBACK_DISEASE_LABELS = (
+    "Apple___Apple_scab",
+    "Apple___Black_rot",
+    "Apple___Cedar_apple_rust",
+    "Apple___healthy",
+    "Blueberry___healthy",
+    "Cherry_(including_sour)___Powdery_mildew",
+    "Cherry_(including_sour)___healthy",
+    "Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot",
+    "Corn_(maize)___Common_rust_",
+    "Corn_(maize)___Northern_Leaf_Blight",
+    "Corn_(maize)___healthy",
+    "Grape___Black_rot",
+    "Grape___Esca_(Black_Measles)",
+    "Grape___Leaf_blight_(Isariopsis_Leaf_Spot)",
+    "Grape___healthy",
+    "Orange___Haunglongbing_(Citrus_greening)",
+    "Peach___Bacterial_spot",
+    "Peach___healthy",
+    "Pepper,_bell___Bacterial_spot",
+    "Pepper,_bell___healthy",
+    "Potato___Early_blight",
+    "Potato___Late_blight",
+    "Potato___healthy",
+    "Raspberry___healthy",
+    "Soybean___healthy",
+    "Squash___Powdery_mildew",
+    "Strawberry___Leaf_scorch",
+    "Strawberry___healthy",
+    "Tomato___Bacterial_spot",
+    "Tomato___Early_blight",
+    "Tomato___Late_blight",
+    "Tomato___Leaf_Mold",
+    "Tomato___Septoria_leaf_spot",
+    "Tomato___Spider_mites Two-spotted_spider_mite",
+    "Tomato___Target_Spot",
+    "Tomato___Tomato_Yellow_Leaf_Curl_Virus",
+    "Tomato___Tomato_mosaic_virus",
+    "Tomato___healthy",
+)
 
 PLANT_DISPLAY_OVERRIDES = {
     "Cherry_(including_sour)": "Cherry",
@@ -27,14 +73,30 @@ PLANT_ALIASES = {
 
 
 def load_disease_labels():
-    if not os.path.isdir(DISEASE_DATASET_DIR):
-        return []
+    if os.path.isdir(DISEASE_DATASET_DIR):
+        labels = sorted(
+            name
+            for name in os.listdir(DISEASE_DATASET_DIR)
+            if os.path.isdir(os.path.join(DISEASE_DATASET_DIR, name))
+        )
+        if labels:
+            return labels
 
-    return sorted(
-        name
-        for name in os.listdir(DISEASE_DATASET_DIR)
-        if os.path.isdir(os.path.join(DISEASE_DATASET_DIR, name))
-    )
+    if os.path.isfile(CLASS_INDEX_KEY_FILE):
+        indexed_labels = []
+        with open(CLASS_INDEX_KEY_FILE, "r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                parts = line.split(None, 1)
+                if len(parts) == 2 and parts[0].isdigit():
+                    indexed_labels.append((int(parts[0]), parts[1].strip()))
+        if indexed_labels:
+            indexed_labels.sort(key=lambda item: item[0])
+            return [label for _, label in indexed_labels]
+
+    return list(FALLBACK_DISEASE_LABELS)
 
 
 def format_disease_label(raw_label):
@@ -82,10 +144,18 @@ def get_supported_plants():
     return sorted(SUPPORTED_PLANTS.values())
 
 
+def has_disease_classes(plant_key):
+    return any(
+        not is_healthy_label(DISEASE_LABELS[index])
+        for index in PLANT_TO_LABEL_INDEXES.get(plant_key, [])
+    )
+
+
 def get_supported_plant_options():
     return [
         {"value": plant_key, "label": label}
         for plant_key, label in sorted(SUPPORTED_PLANTS.items(), key=lambda item: item[1])
+        if has_disease_classes(plant_key)
     ]
 
 

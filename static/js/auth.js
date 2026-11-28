@@ -77,7 +77,6 @@ function setupLoginForm() {
         const formData = new FormData(loginForm);
         const payload = {
             username: formData.get("username"),
-            password: formData.get("password"),
             expected_role: loginForm.dataset.expectedRole || "user"
         };
 
@@ -127,8 +126,7 @@ function setupRegisterForm() {
             name: formData.get("name"),
             city: formData.get("city"),
             email: formData.get("email"),
-            username: formData.get("username"),
-            password: formData.get("password")
+            username: formData.get("username")
         };
 
         showAuthStatus("info", "Creating your account...");

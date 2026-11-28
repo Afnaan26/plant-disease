@@ -1,0 +1,5 @@
+{
+  "temperature": 1.0,
+  "fitted": false,
+  "notes": "Default uncalibrated temperature (T=1.0). Run src/disease_detection/calibrate_temperature.py with a labelled validation dataset to fit T."
+}

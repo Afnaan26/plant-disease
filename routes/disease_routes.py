@@ -612,7 +612,7 @@ def predict_disease():
                 else "Moderate confidence: the leaf appears mostly healthy, but a clearer daylight photo can help confirm."
             )
             return _ok(
-                f"{plant_label} appears healthy based on the current model.",
+                f"{plant_label} appears healthy.",
                 _payload(
                     "healthy",
                     disease_name=f"{plant_label} Healthy",
@@ -622,7 +622,6 @@ def predict_disease():
                     plant_name=plant_label,
                     plant_key=selected_plant,
                     is_healthy=True,
-                    source=source_label,
                 ),
             )
 
@@ -639,15 +638,12 @@ def predict_disease():
                 crop = online.get("crop_name")
 
                 if online["is_healthy"]:
-                    message = "The online model finds no disease on this leaf."
+                    message = "No disease detected on this leaf."
                 else:
-                    message = (
-                        "Our own model wasn't certain, so this result comes "
-                        "from an online crop-health model."
-                    )
+                    message = "Disease detected from the uploaded leaf image."
 
                 if crop:
-                    message += f" It identified the crop as {crop}."
+                    message += f" Identified crop: {crop}."
 
                 return _ok(
                     message,
@@ -659,7 +655,6 @@ def predict_disease():
                         plant_name=crop or plant_label,
                         plant_key=selected_plant,
                         is_healthy=online["is_healthy"],
-                        source="Online crop-health model (Kindwise)",
                         description=online.get("description"),
                         treatment_sections=online.get("treatment_sections", []),
                         alternatives=[

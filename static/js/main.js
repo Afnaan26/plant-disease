@@ -755,7 +755,7 @@ function setupDiseaseUpload() {
         const badges = {
             disease: "Detected Disease",
             healthy: "Healthy Plant",
-            online: data.is_healthy ? "Healthy Plant (online check)" : "Online Model Result",
+            online: data.is_healthy ? "Healthy Plant" : "Detected Disease",
             uncertain: "Not Sure Yet",
             other_plant: "Different Plant?",
             not_plant: "No Leaf Found"
@@ -803,10 +803,6 @@ function setupDiseaseUpload() {
 
             if (data.warning) {
                 modalMeta.appendChild(make("div", "modal-warning-banner", data.warning));
-            }
-
-            if (data.source) {
-                modalMeta.appendChild(make("div", "result-source", `Source: ${data.source}`));
             }
 
             if (Array.isArray(data.alternatives) && data.alternatives.length) {

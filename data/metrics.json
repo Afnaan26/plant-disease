@@ -1,9 +1,9 @@
 {
   "counters": {
     "predictions": 49,
-    "disease_scans": 244,
+    "disease_scans": 275,
     "chatbot_interactions": 71,
-    "logins": 51,
+    "logins": 52,
     "registrations": 5
   },
   "history": [
@@ -122,9 +122,9 @@
     {
       "date": "2026-11-28",
       "predictions": 1,
-      "disease_scans": 72,
+      "disease_scans": 103,
       "chatbot_interactions": 1,
-      "logins": 6,
+      "logins": 7,
       "registrations": 0
     }
   ]

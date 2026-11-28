@@ -14,6 +14,10 @@ document.addEventListener("DOMContentLoaded", () => {
         setupDiseaseUpload
     ];
 
+    if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+
     initializers.forEach((init) => {
         try {
             init();

@@ -3,7 +3,7 @@
     "predictions": 49,
     "disease_scans": 244,
     "chatbot_interactions": 71,
-    "logins": 50,
+    "logins": 51,
     "registrations": 5
   },
   "history": [
@@ -124,7 +124,7 @@
       "predictions": 1,
       "disease_scans": 72,
       "chatbot_interactions": 1,
-      "logins": 5,
+      "logins": 6,
       "registrations": 0
     }
   ]
